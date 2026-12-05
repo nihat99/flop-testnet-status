@@ -25,6 +25,13 @@ finalized hash, so the output stays consistent if finality advances mid-check.
 A genesis mismatch, invalid response, or transport error exits with status 1.
 Set `--timeout-ms` to adjust the per-step timeout.
 
+To check that a node has caught up to a known finalized height, supply a decimal
+block number. The command exits with status 1 if the node is below that height.
+
+```sh
+node --use-system-ca flop_status.mjs --min-finalized-height 500000
+```
+
 ## Test
 
 ```sh
