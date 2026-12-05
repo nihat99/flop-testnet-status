@@ -13,7 +13,7 @@ function blockHash(value, method) {
   return value.toLowerCase();
 }
 
-export async function inspectTestnet(rpc, expectedGenesis) {
+export async function inspectTestnet(rpc, expectedGenesis, minFinalizedHeight = 0n) {
   const genesis = blockHash(await rpc("chain_getBlockHash", [0]), "chain_getBlockHash");
   if (genesis !== expectedGenesis.toLowerCase()) {
     throw new Error(`Unexpected genesis ${genesis} (expected ${expectedGenesis})`);
@@ -27,6 +27,11 @@ export async function inspectTestnet(rpc, expectedGenesis) {
     throw new Error("chain_getHeader: expected a hexadecimal finalized block number");
   }
 
+  const finalizedHeight = BigInt(header.number);
+  if (finalizedHeight < minFinalizedHeight) {
+    throw new Error(`Finalized height ${finalizedHeight} is below the requested minimum ${minFinalizedHeight}`);
+  }
+
   const runtime = await rpc("state_getRuntimeVersion", [finalizedHash]);
   if (
     typeof runtime?.specName !== "string" || runtime.specName.length === 0
@@ -38,7 +43,7 @@ export async function inspectTestnet(rpc, expectedGenesis) {
   return {
     genesis,
     finalized_hash: finalizedHash,
-    finalized_height: BigInt(header.number).toString(10),
+    finalized_height: finalizedHeight.toString(10),
     runtime: { spec_name: runtime.specName, spec_version: runtime.specVersion },
   };
 }
@@ -97,7 +102,7 @@ function parseResult(data, id, method) {
   return response.result;
 }
 
-async function readTestnet(url, expectedGenesis, timeoutMs) {
+async function readTestnet(url, expectedGenesis, timeoutMs, minFinalizedHeight) {
   const socket = new WebSocket(url);
   let requestId = 0;
   try {
@@ -107,7 +112,7 @@ async function readTestnet(url, expectedGenesis, timeoutMs) {
       const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params });
       const event = await waitForSocket(socket, "message", method, timeoutMs, payload);
       return parseResult(event.data, id, method);
-    }, expectedGenesis);
+    }, expectedGenesis, minFinalizedHeight);
   } finally {
     socket.close();
   }
@@ -120,12 +125,14 @@ async function main(args) {
       rpc: { type: "string", default: TESTNET_RPC },
       "expected-genesis": { type: "string", default: TESTNET_GENESIS },
       "timeout-ms": { type: "string", default: "10000" },
+      "min-finalized-height": { type: "string", default: "0" },
       help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) {
     console.log(
-      "Usage: node flop_status.mjs [--rpc wss://…] [--expected-genesis 0x…] [--timeout-ms 10000]",
+      "Usage: node flop_status.mjs [--rpc wss://…] [--expected-genesis 0x…] [--timeout-ms 10000] "
+      + "[--min-finalized-height BLOCK]",
     );
     return;
   }
@@ -139,7 +146,11 @@ async function main(args) {
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
     throw new Error("--timeout-ms must be a whole number from 1 to 60000");
   }
-  const report = await readTestnet(url.href, expectedGenesis, timeoutMs);
+  const minHeight = values["min-finalized-height"];
+  if (!/^\d+$/.test(minHeight)) {
+    throw new Error("--min-finalized-height must be a non-negative decimal block number");
+  }
+  const report = await readTestnet(url.href, expectedGenesis, timeoutMs, BigInt(minHeight));
   console.log(JSON.stringify(report, null, 2));
 }
 
