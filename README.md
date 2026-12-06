@@ -23,6 +23,10 @@ The JSON output includes `genesis`, `finalized_hash`, `finalized_height` (a deci
 string), and `runtime`. The script reads the header and runtime at the same
 finalized hash, so the output stays consistent if finality advances mid-check.
 A genesis mismatch, invalid response, or transport error exits with status 1.
+Use `--expected-spec-version N` to verify that the finalized block uses a
+specific runtime after a planned upgrade. Supply the version from the release
+being deployed. If the version differs, the CLI prints both versions to stderr
+and exits with status 1.
 Set `--timeout-ms` to adjust the per-step timeout.
 
 ## Test

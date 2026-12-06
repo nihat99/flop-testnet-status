@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { inspectTestnet, TESTNET_GENESIS } from "./flop_status.mjs";
 
@@ -67,5 +69,18 @@ test("rejects a missing or malformed runtime version", async () => {
       state_getRuntimeVersion: version,
     });
     await assert.rejects(inspectTestnet(rpc, TESTNET_GENESIS), /expected specName and specVersion/);
+  }
+});
+
+test("rejects invalid expected runtime versions before connecting", () => {
+  const cli = fileURLToPath(new URL("./flop_status.mjs", import.meta.url));
+  for (const version of ["", "-1", "1.5", "1e3", "9007199254740992"]) {
+    const result = spawnSync(process.execPath, [
+      cli, "--rpc", "ws://127.0.0.1:1", `--expected-spec-version=${version}`,
+    ], { encoding: "utf8", timeout: 5000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /--expected-spec-version must be a non-negative decimal safe integer/);
   }
 });

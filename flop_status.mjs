@@ -119,13 +119,15 @@ async function main(args) {
     options: {
       rpc: { type: "string", default: TESTNET_RPC },
       "expected-genesis": { type: "string", default: TESTNET_GENESIS },
+      "expected-spec-version": { type: "string" },
       "timeout-ms": { type: "string", default: "10000" },
       help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) {
     console.log(
-      "Usage: node flop_status.mjs [--rpc wss://…] [--expected-genesis 0x…] [--timeout-ms 10000]",
+      "Usage: node flop_status.mjs [--rpc wss://…] [--expected-genesis 0x…] "
+      + "[--expected-spec-version N] [--timeout-ms 10000]",
     );
     return;
   }
@@ -139,7 +141,20 @@ async function main(args) {
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
     throw new Error("--timeout-ms must be a whole number from 1 to 60000");
   }
+  const expectedVersionArg = values["expected-spec-version"];
+  const expectedVersion = Number(expectedVersionArg);
+  if (expectedVersionArg !== undefined && (
+    !/^[0-9]+$/.test(expectedVersionArg) || !Number.isSafeInteger(expectedVersion)
+  )) {
+    throw new Error("--expected-spec-version must be a non-negative decimal safe integer");
+  }
+
   const report = await readTestnet(url.href, expectedGenesis, timeoutMs);
+  if (expectedVersionArg !== undefined && report.runtime.spec_version !== expectedVersion) {
+    throw new Error(
+      `Unexpected finalized runtime spec version ${report.runtime.spec_version} (expected ${expectedVersion})`,
+    );
+  }
   console.log(JSON.stringify(report, null, 2));
 }
 
