@@ -69,3 +69,51 @@ test("rejects a missing or malformed runtime version", async () => {
     await assert.rejects(inspectTestnet(rpc, TESTNET_GENESIS), /expected specName and specVersion/);
   }
 });
+
+test("checks the distance to the endpoint's best block without losing precision", async () => {
+  const calls = [];
+  const rpc = async (method, params) => {
+    calls.push([method, params]);
+    switch (method) {
+      case "chain_getBlockHash":
+        return TESTNET_GENESIS;
+      case "chain_getFinalizedHead":
+        return finalized;
+      case "chain_getHeader":
+        return { number: params.length ? "0x20000000000001" : "0x20000000000004" };
+      case "state_getRuntimeVersion":
+        return { specName: "flop-testnet", specVersion: 1014039 };
+      default:
+        assert.fail(`Unexpected RPC method: ${method}`);
+    }
+  };
+  const report = await inspectTestnet(rpc, TESTNET_GENESIS, { maxFinalityLag: 3n });
+  assert.equal(report.finalized_height, "9007199254740993");
+  assert.equal(report.best_height, "9007199254740996");
+  assert.equal(report.finality_lag_blocks, "3");
+  assert.deepEqual(calls.slice(2), [
+    ["chain_getHeader", [finalized]], ["chain_getHeader", []],
+    ["state_getRuntimeVersion", [finalized]],
+  ]);
+  await assert.rejects(
+    inspectTestnet(rpc, TESTNET_GENESIS, { maxFinalityLag: 2n }),
+    /Finality lag 3 blocks exceeds the limit of 2/,
+  );
+});
+
+test("rejects best block responses that are missing or below the finalized height", async () => {
+  for (const best of [null, { number: "0x29" }]) {
+    const { rpc, calls } = fixture({
+      chain_getBlockHash: TESTNET_GENESIS,
+      chain_getFinalizedHead: finalized,
+      chain_getHeader: { number: "0x2a" },
+    });
+    const rpcWithBest = (method, params) =>
+      method === "chain_getHeader" && params.length === 0 ? best : rpc(method, params);
+    await assert.rejects(
+      inspectTestnet(rpcWithBest, TESTNET_GENESIS, { maxFinalityLag: 0n }),
+      best ? /below finalized height/ : /expected a hexadecimal best block number/,
+    );
+    assert.equal(calls.length, 3);
+  }
+});

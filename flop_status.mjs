@@ -13,7 +13,14 @@ function blockHash(value, method) {
   return value.toLowerCase();
 }
 
-export async function inspectTestnet(rpc, expectedGenesis) {
+function blockHeight(header, label) {
+  if (typeof header?.number !== "string" || !HEX_INTEGER.test(header.number)) {
+    throw new Error(`chain_getHeader: expected a hexadecimal ${label} block number`);
+  }
+  return BigInt(header.number);
+}
+
+export async function inspectTestnet(rpc, expectedGenesis, { maxFinalityLag } = {}) {
   const genesis = blockHash(await rpc("chain_getBlockHash", [0]), "chain_getBlockHash");
   if (genesis !== expectedGenesis.toLowerCase()) {
     throw new Error(`Unexpected genesis ${genesis} (expected ${expectedGenesis})`);
@@ -23,8 +30,19 @@ export async function inspectTestnet(rpc, expectedGenesis) {
     await rpc("chain_getFinalizedHead", []), "chain_getFinalizedHead",
   );
   const header = await rpc("chain_getHeader", [finalizedHash]);
-  if (typeof header?.number !== "string" || !HEX_INTEGER.test(header.number)) {
-    throw new Error("chain_getHeader: expected a hexadecimal finalized block number");
+  const finalizedHeight = blockHeight(header, "finalized");
+  const heights = { finalized_height: finalizedHeight.toString(10) };
+  if (maxFinalityLag !== undefined) {
+    const bestHeight = blockHeight(await rpc("chain_getHeader", []), "best");
+    const lag = bestHeight - finalizedHeight;
+    if (lag < 0n) {
+      throw new Error(`Best height ${bestHeight} is below finalized height ${finalizedHeight}`);
+    }
+    if (lag > maxFinalityLag) {
+      throw new Error(`Finality lag ${lag} blocks exceeds the limit of ${maxFinalityLag}`);
+    }
+    heights.best_height = bestHeight.toString(10);
+    heights.finality_lag_blocks = lag.toString(10);
   }
 
   const runtime = await rpc("state_getRuntimeVersion", [finalizedHash]);
@@ -38,7 +56,7 @@ export async function inspectTestnet(rpc, expectedGenesis) {
   return {
     genesis,
     finalized_hash: finalizedHash,
-    finalized_height: BigInt(header.number).toString(10),
+    ...heights,
     runtime: { spec_name: runtime.specName, spec_version: runtime.specVersion },
   };
 }
@@ -97,7 +115,7 @@ function parseResult(data, id, method) {
   return response.result;
 }
 
-async function readTestnet(url, expectedGenesis, timeoutMs) {
+async function readTestnet(url, expectedGenesis, timeoutMs, maxFinalityLag) {
   const socket = new WebSocket(url);
   let requestId = 0;
   try {
@@ -107,7 +125,7 @@ async function readTestnet(url, expectedGenesis, timeoutMs) {
       const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params });
       const event = await waitForSocket(socket, "message", method, timeoutMs, payload);
       return parseResult(event.data, id, method);
-    }, expectedGenesis);
+    }, expectedGenesis, { maxFinalityLag });
   } finally {
     socket.close();
   }
@@ -119,13 +137,15 @@ async function main(args) {
     options: {
       rpc: { type: "string", default: TESTNET_RPC },
       "expected-genesis": { type: "string", default: TESTNET_GENESIS },
+      "max-finality-lag": { type: "string" },
       "timeout-ms": { type: "string", default: "10000" },
       help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) {
     console.log(
-      "Usage: node flop_status.mjs [--rpc wss://…] [--expected-genesis 0x…] [--timeout-ms 10000]",
+      "Usage: node flop_status.mjs [--rpc wss://…] [--expected-genesis 0x…] "
+      + "[--max-finality-lag N] [--timeout-ms 10000]",
     );
     return;
   }
@@ -139,7 +159,12 @@ async function main(args) {
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
     throw new Error("--timeout-ms must be a whole number from 1 to 60000");
   }
-  const report = await readTestnet(url.href, expectedGenesis, timeoutMs);
+  const lagArg = values["max-finality-lag"];
+  if (lagArg !== undefined && !/^[0-9]+$/.test(lagArg)) {
+    throw new Error("--max-finality-lag must be a non-negative decimal integer");
+  }
+  const maxFinalityLag = lagArg === undefined ? undefined : BigInt(lagArg);
+  const report = await readTestnet(url.href, expectedGenesis, timeoutMs, maxFinalityLag);
   console.log(JSON.stringify(report, null, 2));
 }
 
