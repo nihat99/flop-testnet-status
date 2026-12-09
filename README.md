@@ -25,6 +25,13 @@ finalized hash, so the output stays consistent if finality advances mid-check.
 A genesis mismatch, invalid response, or transport error exits with status 1.
 Set `--timeout-ms` to adjust the per-step timeout.
 
+To check finality lag, add `--max-finality-lag N`, where `N` is the
+maximum number of blocks between this endpoint's best and finalized heads.
+A passing report adds `best_height` and `finality_lag_blocks` as decimal
+strings. The check exits with status 1 when the gap exceeds the limit.
+It measures finality lag within one endpoint. Choose a threshold that
+allows for normal block production between the two RPC reads.
+
 ## Test
 
 ```sh
