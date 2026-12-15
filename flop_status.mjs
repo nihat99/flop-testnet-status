@@ -13,10 +13,20 @@ function blockHash(value, method) {
   return value.toLowerCase();
 }
 
-export async function inspectTestnet(rpc, expectedGenesis) {
+export async function inspectTestnet(rpc, expectedGenesis, { requireSynced = false } = {}) {
   const genesis = blockHash(await rpc("chain_getBlockHash", [0]), "chain_getBlockHash");
   if (genesis !== expectedGenesis.toLowerCase()) {
     throw new Error(`Unexpected genesis ${genesis} (expected ${expectedGenesis})`);
+  }
+
+  if (requireSynced) {
+    const health = await rpc("system_health", []);
+    if (typeof health?.isSyncing !== "boolean") {
+      throw new Error("system_health: expected a boolean isSyncing value");
+    }
+    if (health.isSyncing) {
+      throw new Error("system_health: node is still syncing");
+    }
   }
 
   const finalizedHash = blockHash(
@@ -97,7 +107,7 @@ function parseResult(data, id, method) {
   return response.result;
 }
 
-async function readTestnet(url, expectedGenesis, timeoutMs) {
+async function readTestnet(url, expectedGenesis, timeoutMs, requireSynced) {
   const socket = new WebSocket(url);
   let requestId = 0;
   try {
@@ -107,7 +117,7 @@ async function readTestnet(url, expectedGenesis, timeoutMs) {
       const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params });
       const event = await waitForSocket(socket, "message", method, timeoutMs, payload);
       return parseResult(event.data, id, method);
-    }, expectedGenesis);
+    }, expectedGenesis, { requireSynced });
   } finally {
     socket.close();
   }
@@ -120,12 +130,13 @@ async function main(args) {
       rpc: { type: "string", default: TESTNET_RPC },
       "expected-genesis": { type: "string", default: TESTNET_GENESIS },
       "timeout-ms": { type: "string", default: "10000" },
+      "require-synced": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) {
     console.log(
-      "Usage: node flop_status.mjs [--rpc wss://…] [--expected-genesis 0x…] [--timeout-ms 10000]",
+      "Usage: node flop_status.mjs [--rpc wss://…] [--expected-genesis 0x…] [--timeout-ms 10000] [--require-synced]",
     );
     return;
   }
@@ -139,7 +150,7 @@ async function main(args) {
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
     throw new Error("--timeout-ms must be a whole number from 1 to 60000");
   }
-  const report = await readTestnet(url.href, expectedGenesis, timeoutMs);
+  const report = await readTestnet(url.href, expectedGenesis, timeoutMs, values["require-synced"]);
   console.log(JSON.stringify(report, null, 2));
 }
 

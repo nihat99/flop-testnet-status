@@ -69,3 +69,45 @@ test("rejects a missing or malformed runtime version", async () => {
     await assert.rejects(inspectTestnet(rpc, TESTNET_GENESIS), /expected specName and specVersion/);
   }
 });
+
+test("checks sync status after genesis when requested", async () => {
+  const { rpc, calls } = fixture({
+    chain_getBlockHash: TESTNET_GENESIS,
+    system_health: { isSyncing: false },
+    chain_getFinalizedHead: finalized,
+    chain_getHeader: { number: "0x2a" },
+    state_getRuntimeVersion: { specName: "flop-testnet", specVersion: 1014039 },
+  });
+  const result = await inspectTestnet(rpc, TESTNET_GENESIS, { requireSynced: true });
+  assert.equal(result.finalized_height, "42");
+  assert.deepEqual(calls.slice(0, 3), [
+    ["chain_getBlockHash", [0]],
+    ["system_health", []],
+    ["chain_getFinalizedHead", []],
+  ]);
+});
+
+test("stops before reading finality when the node is still syncing", async () => {
+  const { rpc, calls } = fixture({
+    chain_getBlockHash: TESTNET_GENESIS,
+    system_health: { isSyncing: true },
+  });
+  await assert.rejects(
+    inspectTestnet(rpc, TESTNET_GENESIS, { requireSynced: true }),
+    /system_health: node is still syncing/,
+  );
+  assert.deepEqual(calls, [["chain_getBlockHash", [0]], ["system_health", []]]);
+});
+
+test("rejects a malformed sync status when the check is requested", async () => {
+  for (const health of [null, {}, { isSyncing: "false" }]) {
+    const { rpc } = fixture({
+      chain_getBlockHash: TESTNET_GENESIS,
+      system_health: health,
+    });
+    await assert.rejects(
+      inspectTestnet(rpc, TESTNET_GENESIS, { requireSynced: true }),
+      /system_health: expected a boolean isSyncing value/,
+    );
+  }
+});
