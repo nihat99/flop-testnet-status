@@ -25,6 +25,16 @@ finalized hash, so the output stays consistent if finality advances mid-check.
 A genesis mismatch, invalid response, or transport error exits with status 1.
 Set `--timeout-ms` to adjust the per-step timeout.
 
+To reject nodes that report they are still syncing, enable the optional
+`system_health` check:
+
+```sh
+node --use-system-ca flop_status.mjs --require-synced
+```
+
+The check uses the node's reported sync status. It does not measure the age of
+the finalized block. By default the CLI does not call `system_health`.
+
 ## Test
 
 ```sh
