@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { inspectTestnet, TESTNET_GENESIS } from "./flop_status.mjs";
 
@@ -68,4 +70,35 @@ test("rejects a missing or malformed runtime version", async () => {
     });
     await assert.rejects(inspectTestnet(rpc, TESTNET_GENESIS), /expected specName and specVersion/);
   }
+});
+
+test("reports the WebSocket close code and active RPC step", () => {
+  const fixture = `
+    globalThis.WebSocket = class extends EventTarget {
+      constructor() {
+        super();
+        queueMicrotask(() => this.dispatchEvent(new Event("open")));
+      }
+
+      send() {
+        queueMicrotask(() => {
+          this.dispatchEvent(new CloseEvent("close", {
+            code: 1013,
+            reason: "test fixture",
+          }));
+        });
+      }
+
+      close() {}
+    };
+  `;
+  const preload = "data:text/javascript;base64," + Buffer.from(fixture).toString("base64");
+  const script = fileURLToPath(new URL("./flop_status.mjs", import.meta.url));
+  const result = spawnSync(process.execPath, [
+    "--import", preload, script, "--rpc", "ws://127.0.0.1:9000", "--timeout-ms", "1000",
+  ], { encoding: "utf8", timeout: 5000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.equal(result.stderr.trim(), "chain_getBlockHash: WebSocket closed (code 1013)");
 });

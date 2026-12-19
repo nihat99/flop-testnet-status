@@ -23,7 +23,8 @@ The JSON output includes `genesis`, `finalized_hash`, `finalized_height` (a deci
 string), and `runtime`. The script reads the header and runtime at the same
 finalized hash, so the output stays consistent if finality advances mid-check.
 A genesis mismatch, invalid response, or transport error exits with status 1.
-Set `--timeout-ms` to adjust the per-step timeout.
+Set `--timeout-ms` to adjust the per-step timeout. If the WebSocket closes
+during a check, the error includes the close code and the step that was waiting.
 
 ## Test
 

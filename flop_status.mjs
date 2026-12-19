@@ -64,7 +64,9 @@ function waitForSocket(socket, eventName, label, timeoutMs, send) {
       resolve(event);
     }, options);
     socket.addEventListener("error", () => fail(`${label}: WebSocket error`), options);
-    socket.addEventListener("close", () => fail(`${label}: WebSocket closed`), options);
+    socket.addEventListener("close", (event) => {
+      fail(`${label}: WebSocket closed (code ${event.code})`);
+    }, options);
     if (send !== undefined) {
       try {
         socket.send(send);
